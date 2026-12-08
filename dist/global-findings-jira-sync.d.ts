@@ -1,5 +1,13 @@
 import { CustomFields, JiraConfig, LabelConfig } from './libs/jira-lib';
 import { GlobalSecurityFinding, SnowflakeFindingsConfig } from './libs/snowflake-lib';
+export interface UpdateForReturn {
+    identity?: string;
+    error?: string;
+    followUpErrors?: string[];
+    action: string;
+    webUrl: string;
+    summary: string;
+}
 export interface GlobalFindingsJiraSyncConfig extends SnowflakeFindingsConfig {
     customJiraFields?: CustomFields;
 }
@@ -47,5 +55,5 @@ export declare class GlobalFindingsJiraSync {
     private buildIssue;
     private createIssue;
     private reconcileIssue;
-    sync(): Promise<void>;
+    sync(): Promise<UpdateForReturn[]>;
 }

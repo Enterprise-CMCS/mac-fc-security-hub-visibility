@@ -200,7 +200,7 @@ function textToAdf(text: string): any {
   }
 }
 
-function handleAxiosError(error: unknown): string {
+export function handleAxiosError(error: unknown): string {
   // Check if the error is an instance of AxiosError
   if (error instanceof AxiosError) {
     // Check if the cause of the AxiosError is an AggregateError
@@ -1292,6 +1292,45 @@ export class Jira {
       throw new Error(`Error creating Jira issue: ${handleAxiosError(error)}`)
     }
   }
+  async ensureSnowflakeIssueLink(
+    issueKey: string,
+    targetKey: string,
+    linkType = 'Relates',
+    direction = 'inward'
+  ): Promise<void> {
+    if (this.isDryRun) {
+      await this.linkIssues(issueKey, targetKey, linkType, direction)
+      return
+    }
+    try {
+      const response = await this.axiosInstance.get(
+        this.getApiPath(`/issue/${issueKey}`),
+        {params: {fields: 'issuelinks'}}
+      )
+      const links = response.data?.fields?.issuelinks
+      if (!Array.isArray(links))
+        throw new Error(
+          'Jira issue links are unavailable; refusing blind link creation'
+        )
+      // linkIssues places the source on the inward side by default, so the
+      // source issue exposes its target as outwardIssue (and vice versa).
+      const side = direction === 'outward' ? 'inwardIssue' : 'outwardIssue'
+      if (
+        links.some(
+          link =>
+            link.type?.name === linkType &&
+            link[side]?.key?.toUpperCase() === targetKey.toUpperCase()
+        )
+      )
+        return
+      await this.linkIssues(issueKey, targetKey, linkType, direction)
+    } catch (error) {
+      throw new Error(
+        `Error reconciling links for ${issueKey}: ${handleAxiosError(error)}`
+      )
+    }
+  }
+
   async linkIssues(
     newIssueKey: string,
     issueID: string,
@@ -1327,8 +1366,7 @@ export class Jira {
         response.data
       )
     } catch (error: unknown) {
-      console.error('Error linking issues:', error)
-      throw new Error(`Error linking issues: ${error}`)
+      throw new Error(`Error linking issues: ${handleAxiosError(error)}`)
     }
   }
   async updateIssueTitleById(issueId: string, updatedIssue: Partial<Issue>) {

@@ -242,6 +242,90 @@ describe('Snowflake Jira configuration', () => {
   })
   afterEach(() => vi.restoreAllMocks())
 
+  it('continues after a creation failure and retains each finding result', async () => {
+    vi.spyOn(
+      Jira.prototype,
+      'getAllManagedIssuesInJiraProject'
+    ).mockResolvedValue([])
+    vi.spyOn(SnowflakeFindings.prototype, 'getOpenFindings').mockResolvedValue([
+      finding(),
+      finding({findingId: 'second'})
+    ])
+    const create = vi
+      .spyOn(Jira.prototype, 'createSnowflakeIssue')
+      .mockRejectedValueOnce(new Error('Response data: required field'))
+      .mockResolvedValueOnce({
+        id: '2',
+        key: 'MACFC-2',
+        fields: {summary: ''},
+        webUrl: 'https://sfji.atlassian.net/browse/MACFC-2'
+      })
+    const sync = new GlobalFindingsJiraSync(
+      jiraConfig({jiraLinkIdOnCreation: undefined}),
+      snowflakeConfig(),
+      false
+    )
+    const error = await sync.sync().catch(error => error)
+    expect(create).toHaveBeenCalledTimes(2)
+    expect(error.results).toEqual([
+      expect.objectContaining({
+        action: 'failed',
+        identity: findingIdentityLabel(finding()),
+        error: 'Response data: required field'
+      }),
+      expect.objectContaining({
+        action: 'created',
+        identity: findingIdentityLabel(finding({findingId: 'second'}))
+      })
+    ])
+  })
+
+  it('retains successful creation and repairs a failed link on a later run', async () => {
+    const source = finding()
+    const search = vi
+      .spyOn(Jira.prototype, 'getAllManagedIssuesInJiraProject')
+      .mockResolvedValue([])
+    vi.spyOn(SnowflakeFindings.prototype, 'getOpenFindings').mockResolvedValue([
+      source
+    ])
+    const created = {
+      id: '3',
+      key: 'MACFC-3',
+      webUrl: 'https://sfji.atlassian.net/browse/MACFC-3',
+      fields: {summary: 'Created', labels: [findingIdentityLabel(source)]}
+    }
+    const create = vi
+      .spyOn(Jira.prototype, 'createSnowflakeIssue')
+      .mockResolvedValue(created)
+    vi.spyOn(Jira.prototype, 'linkIssues').mockRejectedValueOnce(
+      new Error('Response data: link denied')
+    )
+    const repair = vi
+      .spyOn(Jira.prototype, 'ensureSnowflakeIssueLink')
+      .mockResolvedValue()
+    const sync = new GlobalFindingsJiraSync(
+      jiraConfig(),
+      snowflakeConfig(),
+      false
+    )
+    const error = await sync.sync().catch(error => error)
+    expect(error.results[0]).toMatchObject({
+      action: 'created',
+      webUrl: created.webUrl,
+      followUpErrors: ['Response data: link denied']
+    })
+    search.mockResolvedValue([created])
+    vi.mocked(Jira.prototype.getSnowflakeIssue).mockResolvedValue(created)
+    await sync.sync()
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(repair).toHaveBeenCalledWith(
+      'MACFC-3',
+      'MACFC-1',
+      'Relates',
+      'inward'
+    )
+  })
+
   it('does not discover priorities when there are no CRITICAL findings', async () => {
     vi.spyOn(
       Jira.prototype,

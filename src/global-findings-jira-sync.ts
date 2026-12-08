@@ -1,6 +1,7 @@
 import {createHash} from 'crypto'
 import {
   CustomFields,
+  handleAxiosError,
   Issue,
   Jira,
   JiraConfig,
@@ -21,7 +22,10 @@ import {
   reconcileFields
 } from './libs/snowflake-jira-reconciliation'
 
-interface UpdateForReturn {
+export interface UpdateForReturn {
+  identity?: string
+  error?: string
+  followUpErrors?: string[]
   action: string
   webUrl: string
   summary: string
@@ -541,19 +545,24 @@ h2. Acceptance criteria
       issue,
       creationState(issue, anchor, this.dueFields)
     )
-    if (this.jiraLinkIdOnCreation) {
-      await this.jira.linkIssues(
-        newIssue.key,
-        this.jiraLinkIdOnCreation,
-        this.jiraLinkTypeOnCreation,
-        this.jiraLinkDirectionOnCreation
-      )
-    }
-    return {
+    const result: UpdateForReturn = {
       action: 'created',
       webUrl: newIssue.webUrl,
       summary: issue.fields.summary
     }
+    if (this.jiraLinkIdOnCreation) {
+      try {
+        await this.jira.linkIssues(
+          newIssue.key,
+          this.jiraLinkIdOnCreation,
+          this.jiraLinkTypeOnCreation,
+          this.jiraLinkDirectionOnCreation
+        )
+      } catch (error) {
+        result.followUpErrors = [handleAxiosError(error)]
+      }
+    }
+    return result
   }
 
   private async reconcileIssue(
@@ -577,7 +586,7 @@ h2. Acceptance criteria
     return reopen ? 'reopened' : patch ? 'updated' : undefined
   }
 
-  async sync(): Promise<void> {
+  async sync(): Promise<UpdateForReturn[]> {
     const jiraIssues = await this.jira.getAllManagedIssuesInJiraProject(
       this.reconciliationLabels,
       true
@@ -619,29 +628,73 @@ h2. Acceptance criteria
       jiraIssues,
       activeIdentityLabels
     )
+    const processed = new Set<string>()
     for (const finding of findings) {
       const identity = findingIdentityLabel(finding)
-      const matches = issuesByIdentity.get(identity) ?? []
-      if (matches.length > 1) {
-        console.warn(
-          `[Jira reconciliation] Multiple managed issues share ${identity}: ${matches.map(issue => issue.key).join(', ')}.`
-        )
-      }
-      const active = matches.filter(issue => !this.isClosedIssue(issue))
-      if (matches.length > 0) {
-        const issue = this.preferredIssue(active.length ? active : matches)
-        const action = await this.reconcileIssue(issue, finding)
-        if (action)
-          updates.push({
-            action,
+      if (processed.has(identity)) continue
+      processed.add(identity)
+      try {
+        const matches = issuesByIdentity.get(identity) ?? []
+        if (matches.length > 1) {
+          console.warn(
+            `[Jira reconciliation] Multiple managed issues share ${identity}: ${matches.map(issue => issue.key).join(', ')}.`
+          )
+        }
+        const active = matches.filter(issue => !this.isClosedIssue(issue))
+        if (matches.length > 0) {
+          const issue = this.preferredIssue(active.length ? active : matches)
+          const action = await this.reconcileIssue(issue, finding)
+          const result: UpdateForReturn = {
+            identity,
+            action: action ?? 'unchanged',
             webUrl: `${this.jiraBaseURI}/browse/${issue.key}`,
             summary: this.summary(finding)
-          })
-      } else {
-        updates.push(await this.createIssue(finding))
+          }
+          if (this.jiraLinkIdOnCreation) {
+            try {
+              await this.jira.ensureSnowflakeIssueLink(
+                issue.key,
+                this.jiraLinkIdOnCreation,
+                this.jiraLinkTypeOnCreation,
+                this.jiraLinkDirectionOnCreation
+              )
+            } catch (error) {
+              result.followUpErrors = [handleAxiosError(error)]
+            }
+          }
+          updates.push(result)
+        } else {
+          const result = await this.createIssue(finding)
+          result.identity = identity
+          updates.push(result)
+        }
+      } catch (error) {
+        updates.push({
+          identity,
+          action: 'failed',
+          webUrl: '',
+          summary: this.summary(finding),
+          error: handleAxiosError(error)
+        })
       }
     }
 
     console.log(JSON.stringify(updates))
+    const failures = updates.filter(
+      result => result.error || result.followUpErrors?.length
+    )
+    if (failures.length) {
+      const error = new Error(
+        failures
+          .map(
+            result =>
+              `${result.identity}: ${result.error ?? result.followUpErrors?.join('; ')}`
+          )
+          .join('\n')
+      )
+      Object.assign(error, {results: updates})
+      throw error
+    }
+    return updates
   }
 }

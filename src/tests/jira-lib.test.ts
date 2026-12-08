@@ -63,23 +63,21 @@ describe('Snowflake project priorities', () => {
     )
     const client = (jira as unknown as {axiosInstance: AxiosInstance})
       .axiosInstance
-    const get = vi
-      .spyOn(client, 'get')
-      .mockResolvedValue({
-        data: {
-          projects: [
-            {
-              key: 'MACFC',
-              issuetypes: [
-                {
-                  name: 'Task',
-                  fields: {priority: {allowedValues: [{name: 'Critical'}]}}
-                }
-              ]
-            }
-          ]
-        }
-      })
+    const get = vi.spyOn(client, 'get').mockResolvedValue({
+      data: {
+        projects: [
+          {
+            key: 'MACFC',
+            issuetypes: [
+              {
+                name: 'Task',
+                fields: {priority: {allowedValues: [{name: 'Critical'}]}}
+              }
+            ]
+          }
+        ]
+      }
+    })
     expect(await jira.getSnowflakeProjectPriorities()).toEqual(['Critical'])
     expect(get).toHaveBeenCalledWith('/rest/api/2/issue/createmeta', {
       params: {
@@ -413,5 +411,80 @@ describe('Snowflake Jira reopening', () => {
     await expect(jira.reopenIssue('SCRUM-30', 'To Do')).rejects.toThrow(
       'did not confirm an active, unresolved status'
     )
+  })
+})
+
+describe('Snowflake link recovery', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it.each(['inward', 'outward'])(
+    'checks link type, target, and %s direction before repairing',
+    async direction => {
+      const jira = new Jira(jiraConfig({dryRunTestData: false}))
+      const client = (jira as unknown as {axiosInstance: AxiosInstance})
+        .axiosInstance
+      const side = direction === 'outward' ? 'inwardIssue' : 'outwardIssue'
+      const get = vi
+        .spyOn(client, 'get')
+        .mockResolvedValueOnce({data: {fields: {issuelinks: []}}})
+        .mockResolvedValueOnce({
+          data: {
+            fields: {
+              issuelinks: [{type: {name: 'Relates'}, [side]: {key: 'MACFC-1'}}]
+            }
+          }
+        })
+      const post = vi.spyOn(client, 'post').mockResolvedValue({data: {}})
+      await jira.ensureSnowflakeIssueLink(
+        'MACFC-3',
+        'MACFC-1',
+        'Relates',
+        direction
+      )
+      await jira.ensureSnowflakeIssueLink(
+        'MACFC-3',
+        'MACFC-1',
+        'Relates',
+        direction
+      )
+      expect(get).toHaveBeenCalledTimes(2)
+      expect(post).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it('preserves Jira response details when linking fails', async () => {
+    const jira = new Jira(jiraConfig({dryRunTestData: false}))
+    const client = (jira as unknown as {axiosInstance: AxiosInstance})
+      .axiosInstance
+    vi.spyOn(client, 'post').mockRejectedValue(
+      new AxiosError(
+        'Request failed',
+        'ERR_BAD_REQUEST',
+        undefined,
+        undefined,
+        {
+          status: 400,
+          statusText: 'Bad Request',
+          headers: {},
+          config: {} as InternalAxiosRequestConfig,
+          data: {errors: {issuelinks: 'Link type unavailable'}}
+        }
+      )
+    )
+    await expect(jira.linkIssues('MACFC-3', 'MACFC-1')).rejects.toThrow(
+      'Link type unavailable'
+    )
+  })
+
+  it('refuses blind repair when links cannot be read', async () => {
+    const jira = new Jira(jiraConfig({dryRunTestData: false}))
+    const client = (jira as unknown as {axiosInstance: AxiosInstance})
+      .axiosInstance
+    vi.spyOn(client, 'get').mockResolvedValue({data: {fields: {}}})
+    const post = vi.spyOn(client, 'post')
+    await expect(
+      jira.ensureSnowflakeIssueLink('MACFC-3', 'MACFC-1')
+    ).rejects.toThrow('refusing blind link creation')
+    expect(post).not.toHaveBeenCalled()
   })
 })

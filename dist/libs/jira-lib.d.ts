@@ -100,6 +100,7 @@ export interface ADFNode {
     content?: ADFNode[];
 }
 export declare function getDescriptionText(issue: Issue): string;
+export declare function handleAxiosError(error: unknown): string;
 export declare function resolveJiraApiVersion(jiraBaseURI: string, configuredVersion?: string): string;
 export declare class Jira {
     private jiraBaseURI;
@@ -151,6 +152,7 @@ export declare class Jira {
     reconcileSnowflakeWatchers(issueId: string): Promise<void>;
     createSnowflakeIssue(issue: NewIssueData, state: SnowflakeSyncState): Promise<Issue>;
     createNewIssue(issue: NewIssueData): Promise<Issue>;
+    ensureSnowflakeIssueLink(issueKey: string, targetKey: string, linkType?: string, direction?: string): Promise<void>;
     linkIssues(newIssueKey: string, issueID: string, linkType?: string, linkDirection?: string): Promise<void>;
     updateIssueTitleById(issueId: string, updatedIssue: Partial<Issue>): Promise<void>;
     addCommentToIssueById(issueId: string, comment: string | ADFNode): Promise<void>;
