@@ -357,6 +357,10 @@ async function run(): Promise<void> {
               'SNOWFLAKE_FISMA_ACRONYMS'
             )
           ),
+          severities: getInputOrEnv(
+            'snowflake-severities',
+            'SNOWFLAKE_SEVERITIES'
+          )?.split(','),
           toolName: toolName ? toolName.toUpperCase() : undefined,
           maxRows,
           customJiraFields

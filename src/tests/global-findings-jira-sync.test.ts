@@ -1,5 +1,6 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {
+  normalizeSnowflakeSeverities,
   configuredSnowflakeLabels,
   findingIdentity,
   findingIdentityLabel,
@@ -17,6 +18,31 @@ import {Jira, JiraConfig, NewIssueData} from '../libs/jira-lib'
 import {GlobalSecurityFinding} from '../libs/snowflake-lib'
 import {SnowflakeFindings, SnowflakeFindingsConfig} from '../libs/snowflake-lib'
 import {SnowflakeIssue} from '../libs/snowflake-jira-reconciliation'
+
+describe('Snowflake severity selection', () => {
+  it('defaults to all and normalizes aliases and duplicates', () => {
+    expect(normalizeSnowflakeSeverities()).toEqual([])
+    expect(
+      normalizeSnowflakeSeverities([
+        ' high ',
+        'CRITICAL',
+        'high',
+        'informational',
+        'INFO'
+      ])
+    ).toEqual(['HIGH', 'CRITICAL', 'INFO'])
+  })
+  it.each([
+    {values: []},
+    {values: ['']},
+    {values: ['HIGH', '']},
+    {values: ['URGENT']}
+  ])('rejects invalid selections %j', ({values}) => {
+    expect(() => normalizeSnowflakeSeverities(values)).toThrow(
+      /snowflake-severities/
+    )
+  })
+})
 
 describe('Snowflake priority mapping', () => {
   it.each([
@@ -241,6 +267,86 @@ describe('Snowflake Jira configuration', () => {
     )
   })
   afterEach(() => vi.restoreAllMocks())
+
+  it.each(['MEDIUM', 'LOW', 'INFO'])(
+    'leaves excluded open %s tickets untouched with auto-close enabled',
+    async severity => {
+      const source = finding({normalizedSeverity: severity})
+      vi.spyOn(
+        SnowflakeFindings.prototype,
+        'getOpenFindings'
+      ).mockResolvedValue([source])
+      vi.spyOn(
+        Jira.prototype,
+        'getAllManagedIssuesInJiraProject'
+      ).mockResolvedValue([
+        {
+          id: '1',
+          key: 'MACFC-1',
+          webUrl: '',
+          fields: {
+            summary: 'Existing',
+            labels: [findingIdentityLabel(source)]
+          }
+        }
+      ])
+      const close = vi.spyOn(Jira.prototype, 'closeIssue')
+      const create = vi.spyOn(Jira.prototype, 'createSnowflakeIssue')
+      const update = vi.spyOn(Jira.prototype, 'updateSnowflakeIssue')
+      const reopen = vi.spyOn(Jira.prototype, 'reopenIssue')
+      await expect(
+        new GlobalFindingsJiraSync(
+          jiraConfig(),
+          {
+            ...snowflakeConfig(),
+            severities: ['CRITICAL', 'HIGH']
+          },
+          true
+        ).sync()
+      ).resolves.toEqual([])
+      expect(close).not.toHaveBeenCalled()
+      expect(create).not.toHaveBeenCalled()
+      expect(update).not.toHaveBeenCalled()
+      expect(reopen).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each(['HIGH', 'MEDIUM', 'INFORMATIONAL'])(
+    'creates only selected %s findings',
+    async severity => {
+      vi.spyOn(
+        SnowflakeFindings.prototype,
+        'getOpenFindings'
+      ).mockResolvedValue([
+        finding({findingId: 'selected', normalizedSeverity: severity}),
+        finding({findingId: 'excluded', normalizedSeverity: 'LOW'})
+      ])
+      vi.spyOn(
+        Jira.prototype,
+        'getAllManagedIssuesInJiraProject'
+      ).mockResolvedValue([])
+      const create = vi
+        .spyOn(Jira.prototype, 'createSnowflakeIssue')
+        .mockImplementation(async issue => ({
+          id: '1',
+          key: 'MACFC-1',
+          webUrl: '',
+          fields: issue.fields
+        }))
+      await new GlobalFindingsJiraSync(
+        jiraConfig({jiraLinkIdOnCreation: undefined}),
+        {
+          ...snowflakeConfig(),
+          severities: [severity === 'INFORMATIONAL' ? 'INFO' : severity]
+        },
+        false
+      ).sync()
+      expect(create).toHaveBeenCalledTimes(1)
+      expect(create.mock.calls[0][0].fields.labels).toContain(
+        findingIdentityLabel(finding({findingId: 'selected'}))
+      )
+    }
+  )
 
   it('continues after a creation failure and retains each finding result', async () => {
     vi.spyOn(

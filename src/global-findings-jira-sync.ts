@@ -33,6 +33,35 @@ export interface UpdateForReturn {
 
 export interface GlobalFindingsJiraSyncConfig extends SnowflakeFindingsConfig {
   customJiraFields?: CustomFields
+  severities?: string[]
+}
+
+const SNOWFLAKE_SEVERITIES = [
+  'CRITICAL',
+  'HIGH',
+  'MEDIUM',
+  'LOW',
+  'INFO',
+  'INFORMATIONAL',
+  'UNKNOWN'
+]
+
+export function normalizeSnowflakeSeverities(values?: string[]): string[] {
+  if (values === undefined) return []
+  if (!values.length)
+    throw new Error('snowflake-severities must not be empty when supplied.')
+  return [
+    ...new Set(
+      values.map(value => {
+        const severity = value.trim().toUpperCase()
+        if (!SNOWFLAKE_SEVERITIES.includes(severity))
+          throw new Error(
+            `Invalid snowflake-severities value '${value}'. Allowed: ${SNOWFLAKE_SEVERITIES.join(', ')}.`
+          )
+        return severity === 'INFORMATIONAL' ? 'INFO' : severity
+      })
+    )
+  ]
 }
 
 const MANAGED_LABEL = 'global-security-findings'
@@ -298,6 +327,7 @@ export class GlobalFindingsJiraSync {
   private readonly jira: Jira
   private readonly snowflake: SnowflakeFindings
   private readonly jiraBaseURI: string
+  private readonly severities: string[]
   private readonly autoClose: boolean
   private readonly customJiraFields?: CustomFields
   private readonly jiraAddLabels: string[]
@@ -323,6 +353,7 @@ export class GlobalFindingsJiraSync {
     findingsConfig: GlobalFindingsJiraSyncConfig,
     autoClose: boolean
   ) {
+    this.severities = normalizeSnowflakeSeverities(findingsConfig.severities)
     this.priorityMap = parseJiraPriorityMap(jiraConfig.jiraPriorityMap)
     this.explicitCriticalPriority = Object.prototype.hasOwnProperty.call(
       this.priorityMap,
@@ -591,7 +622,17 @@ h2. Acceptance criteria
       this.reconciliationLabels,
       true
     )
-    const findings = await this.snowflake.getOpenFindings()
+    const openFindings = await this.snowflake.getOpenFindings()
+    // Preserve all open identities for closure, even when severity is excluded.
+    const findings = openFindings.filter(finding => {
+      const severity = finding.normalizedSeverity.trim().toUpperCase()
+      return (
+        !this.severities.length ||
+        this.severities.includes(
+          severity === 'INFORMATIONAL' ? 'INFO' : severity
+        )
+      )
+    })
     // Resolve before any mutations, including closures. Never retry creation to
     // discover whether a different priority might work.
     if (
@@ -612,7 +653,7 @@ h2. Acceptance criteria
         )
       this.priorityMap.CRITICAL = selected
     }
-    const activeIdentityLabels = new Set(findings.map(findingIdentityLabel))
+    const activeIdentityLabels = new Set(openFindings.map(findingIdentityLabel))
     const issuesByIdentity = new Map<string, Issue[]>()
     for (const issue of jiraIssues) {
       const identity = this.managedIdentityLabel(issue)

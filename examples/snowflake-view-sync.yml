@@ -84,6 +84,8 @@ jobs:
           snowflake-database: BUS_CMCS
           snowflake-schema: PRIVATE
           snowflake-view: BUS_CMCS.PRIVATE.VW_GLOBAL_SECURITY_FINDINGS
+          # Optional per-team allowlist; omit for all severities.
+          # snowflake-severities: 'CRITICAL,HIGH'
           snowflake-max-rows: '5000'
 
           # Exactly one FISMA boundary is required. Use either one acronym or

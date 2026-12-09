@@ -161,6 +161,9 @@ inputs:
   snowflake-view:
     description: 'Qualified findings view; default BUS_CMCS.PRIVATE.VW_GLOBAL_SECURITY_FINDINGS'
     required: false
+  snowflake-severities:
+    description: 'Optional comma-separated normalized severities to create/update/reopen: CRITICAL,HIGH,MEDIUM,LOW,INFO,INFORMATIONAL,UNKNOWN. Omit for all. Excluded open findings remain protected from auto-close.'
+    required: false
   snowflake-tool:
     description: 'Optional single TOOL_NAME filter; Jira reconciliation is restricted to the matching tool label'
     required: false

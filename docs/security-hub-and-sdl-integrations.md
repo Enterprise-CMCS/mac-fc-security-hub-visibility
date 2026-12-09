@@ -93,7 +93,7 @@ Its core benefit is a common Jira lifecycle across the tools represented in that
 
 Exactly one value must be supplied through either `snowflake-fisma-ids` or `snowflake-fisma-acronyms`, never both. These plural input names do not allow a multi-FISMA run. Values are trimmed and uppercased for comparison.
 
-All tools and severities are selected by default. Optional `snowflake-tool` selects one tool and also narrows the Jira search to its canonical tool label. `aws-severities`, product filters, the AWS age delay, and AWS ticket consolidation do not control this mode.
+All tools and severities are selected by default. Optional `snowflake-severities` (or `SNOWFLAKE_SEVERITIES`) limits creation, updates, and reopening by normalized severity, e.g. `CRITICAL,HIGH`, `CRITICAL,HIGH,MEDIUM`, or `MEDIUM`. Accepted values: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO`, `INFORMATIONAL`, `UNKNOWN`; case and surrounding spaces are ignored, and INFO/INFORMATIONAL are aliases. Invalid values fail before Jira access. Omit for all severities. All open findings are still fetched for closure checks, so excluded open findings do not close tickets; the row ceiling applies to the complete open set. Optional `snowflake-tool` selects one tool and also narrows the Jira search to its canonical tool label. `aws-severities`, product filters, the AWS age delay, and AWS ticket consolidation do not control this mode.
 
 The query:
 
@@ -231,7 +231,7 @@ Closure supports available workflow transitions, optional semicolon-separated ru
 | AWS account/region ticket scope | Yes | No | SDL uses FISMA and optional tool |
 | Required single FISMA boundary | No | Yes | Exactly one ID or acronym |
 | Optional single-tool filter | No | Yes | Also scopes Jira reconciliation |
-| Severity allowlist input | Yes | No | SDL reads all severities |
+| Severity allowlist input | Yes | Yes | SDL uses `snowflake-severities`; omit for all |
 | Minimum finding-age delay | Yes | No | AWS default 24 hours |
 | Product exclusions | Yes | No | `skip-products` is AWS-only |
 | Tenable Default-product recognition | Yes | No | SDL relies on upstream representation |
@@ -307,7 +307,7 @@ Closure supports available workflow transitions, optional semicolon-separated ru
 | Snowflake connection | `snowflake-account`, `snowflake-username`, `snowflake-warehouse`, `snowflake-role`, `snowflake-authenticator` | SDL only |
 | Snowflake secrets | `snowflake-private-key`, `snowflake-private-key-passphrase`, or `snowflake-password` for password auth | SDL only |
 | Snowflake objects | `snowflake-database`, `snowflake-schema`, `snowflake-view` | SDL only |
-| SDL selection/safety | `snowflake-fisma-ids` or `snowflake-fisma-acronyms`, `snowflake-tool`, `snowflake-max-rows` | SDL only |
+| SDL selection/safety | `snowflake-fisma-ids` or `snowflake-fisma-acronyms`, `snowflake-tool`, `snowflake-severities`, `snowflake-max-rows` | SDL only |
 
 For the supported YAML input names use [action.yml](../action.yml). Runtime defaults and environment aliases are in [src/index.ts](../src/index.ts); do not derive every alias mechanically because some differ from the YAML name.
 

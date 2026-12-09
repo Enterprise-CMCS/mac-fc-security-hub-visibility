@@ -201,6 +201,7 @@ jobs:
           snowflake-warehouse: TEAM_CMCS_WH
           snowflake-role: MACFC_JIRA_SYNC_ROLE
           snowflake-fisma-acronyms: MAC-FC
+          # snowflake-severities: 'CRITICAL,HIGH' # Optional; omit for all
           # snowflake-tool: KUBEBENCH # Optional; omit to reconcile every tool
           dry-run-test-data: 'true'
 ```
@@ -693,3 +694,11 @@ If you want to contribute changes to this project, follow these steps:
 5. **Create a Pull Request**: Push your branch and open a PR for review.
 
 Version 2.1.2 : This update intentionally causes the job to fail when the Jira 2,000 issue-linking limit is reached or when issue creation/linking fails, validating proper error handling and logging.
+
+Snowflake teams can set `snowflake-severities` (or `SNOWFLAKE_SEVERITIES`) to
+`CRITICAL,HIGH`, `CRITICAL,HIGH,MEDIUM`, or `MEDIUM`. Values are case-insensitive;
+allowed values are CRITICAL, HIGH, MEDIUM, LOW, INFO, INFORMATIONAL, and UNKNOWN.
+INFO and INFORMATIONAL are aliases. Omit for all severities. This limits creation,
+updates, and reopening. All open findings are still fetched for closure checks:
+excluded open findings do not close existing tickets, and the row ceiling applies
+to the complete open set.

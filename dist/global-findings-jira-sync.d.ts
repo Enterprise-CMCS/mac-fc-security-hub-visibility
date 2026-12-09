@@ -10,7 +10,9 @@ export interface UpdateForReturn {
 }
 export interface GlobalFindingsJiraSyncConfig extends SnowflakeFindingsConfig {
     customJiraFields?: CustomFields;
+    severities?: string[];
 }
+export declare function normalizeSnowflakeSeverities(values?: string[]): string[];
 export declare const SNOWFLAKE_FINDINGS_LABEL = "snowflake-findings";
 export declare function configuredSnowflakeLabels(finding: GlobalSecurityFinding, config?: LabelConfig[]): string[];
 export declare function findingIdentity(finding: GlobalSecurityFinding): string;
@@ -26,6 +28,7 @@ export declare class GlobalFindingsJiraSync {
     private readonly jira;
     private readonly snowflake;
     private readonly jiraBaseURI;
+    private readonly severities;
     private readonly autoClose;
     private readonly customJiraFields?;
     private readonly jiraAddLabels;
