@@ -84,7 +84,14 @@ jobs:
           snowflake-database: BUS_CMCS
           snowflake-schema: PRIVATE
           snowflake-view: BUS_CMCS.PRIVATE.VW_GLOBAL_SECURITY_FINDINGS
-          # Optional per-team allowlist; omit for all severities.
+          # Optional per-team NORMALIZED_SEVERITY allowlist; omit for all.
+          # Alternatives: 'CRITICAL,HIGH,MEDIUM' or 'MEDIUM'.
+          # Local environment equivalent: SNOWFLAKE_SEVERITIES=CRITICAL,HIGH
+          # Creation, updates, and reopening use this selection. Closure checks
+          # still use all open findings: switching to MEDIUM leaves open
+          # Critical/High findings' tickets untouched. With auto-close true,
+          # tickets can still close if their findings leave the full open set.
+          # The row ceiling above applies to that full set before selection.
           # snowflake-severities: 'CRITICAL,HIGH'
           snowflake-max-rows: '5000'
 

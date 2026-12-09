@@ -46,6 +46,38 @@ that tool. A tool-filtered run also requires the matching canonical Jira label
 one tool from closing tickets owned by another tool. Omit `snowflake-tool` to
 retain the FISMA-wide, all-tools behavior.
 
+### Snowflake severity selection
+
+Set `snowflake-severities` independently in each team's workflow, or use the
+`SNOWFLAKE_SEVERITIES` environment variable when running locally.
+
+| Team selection | YAML input |
+| --- | --- |
+| Critical and High | `snowflake-severities: 'CRITICAL,HIGH'` |
+| Critical, High, and Medium | `snowflake-severities: 'CRITICAL,HIGH,MEDIUM'` |
+| Medium only | `snowflake-severities: 'MEDIUM'` |
+| All severities (default) | Omit `snowflake-severities` |
+
+The allowlist uses `NORMALIZED_SEVERITY`, not the scanner's original `SEVERITY`.
+Allowed values are `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO`, `INFORMATIONAL`,
+and `UNKNOWN`. Case and surrounding spaces are ignored; `INFO` and
+`INFORMATIONAL` are aliases. Duplicate values are accepted. Invalid values and
+empty comma-separated entries fail before Jira access. `aws-severities` applies
+only to AWS Security Hub and does not control Snowflake mode.
+
+Only selected `OPEN` findings are eligible for creation, updates, and reopening.
+For example, a `CRITICAL,HIGH` run followed by a `MEDIUM` run leaves existing
+Critical/High tickets untouched while their findings remain open. Repeated runs
+reuse matching managed tickets rather than creating duplicates.
+
+Closure checks still use **all open findings** within the configured view,
+FISMA, and optional tool boundary. With `auto-close: 'true'`, a ticket can close
+when its identity disappears from that complete open set, even if its severity
+is excluded from the current allowlist. With the Snowflake default
+`auto-close: 'false'`, no tickets close automatically. The `snowflake-max-rows`
+ceiling applies before severity selection to the complete open set.
+
+
 Snowflake-created issues honor the generic Jira configuration inputs for custom
 fields, additional labels, assignees, watchers, due dates, priority, API
 version, dry-run behavior, and issue links on creation and closure. Mandatory
@@ -131,7 +163,7 @@ mode. Enable Snowflake auto-close only after validating that every expected tool
 in the selected boundary supplied a complete authoritative result and that
 absence from the view reliably means resolution.
 
-When a Snowflake finding returns, the sync searches managed issues across all
+When a Snowflake finding returns and matches the severity allowlist, the sync searches managed issues across all
 statuses, independently of `jira-ignore-statuses`. It reopens the most recently
 updated closed ticket for that finding identity if no active ticket exists.
 Configure `jira-reopen-transition` with a transition name available in your
@@ -694,11 +726,3 @@ If you want to contribute changes to this project, follow these steps:
 5. **Create a Pull Request**: Push your branch and open a PR for review.
 
 Version 2.1.2 : This update intentionally causes the job to fail when the Jira 2,000 issue-linking limit is reached or when issue creation/linking fails, validating proper error handling and logging.
-
-Snowflake teams can set `snowflake-severities` (or `SNOWFLAKE_SEVERITIES`) to
-`CRITICAL,HIGH`, `CRITICAL,HIGH,MEDIUM`, or `MEDIUM`. Values are case-insensitive;
-allowed values are CRITICAL, HIGH, MEDIUM, LOW, INFO, INFORMATIONAL, and UNKNOWN.
-INFO and INFORMATIONAL are aliases. Omit for all severities. This limits creation,
-updates, and reopening. All open findings are still fetched for closure checks:
-excluded open findings do not close existing tickets, and the row ceiling applies
-to the complete open set.

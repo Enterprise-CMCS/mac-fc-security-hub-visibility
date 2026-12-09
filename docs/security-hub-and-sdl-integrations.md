@@ -93,7 +93,20 @@ Its core benefit is a common Jira lifecycle across the tools represented in that
 
 Exactly one value must be supplied through either `snowflake-fisma-ids` or `snowflake-fisma-acronyms`, never both. These plural input names do not allow a multi-FISMA run. Values are trimmed and uppercased for comparison.
 
-All tools and severities are selected by default. Optional `snowflake-severities` (or `SNOWFLAKE_SEVERITIES`) limits creation, updates, and reopening by normalized severity, e.g. `CRITICAL,HIGH`, `CRITICAL,HIGH,MEDIUM`, or `MEDIUM`. Accepted values: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO`, `INFORMATIONAL`, `UNKNOWN`; case and surrounding spaces are ignored, and INFO/INFORMATIONAL are aliases. Invalid values fail before Jira access. Omit for all severities. All open findings are still fetched for closure checks, so excluded open findings do not close tickets; the row ceiling applies to the complete open set. Optional `snowflake-tool` selects one tool and also narrows the Jira search to its canonical tool label. `aws-severities`, product filters, the AWS age delay, and AWS ticket consolidation do not control this mode.
+All tools and severities are selected by default. Optional `snowflake-tool` selects one tool and also narrows the Jira search to its canonical tool label. `aws-severities`, product filters, the AWS age delay, and AWS ticket consolidation do not control this mode.
+
+Use `snowflake-severities` in a team's workflow, or `SNOWFLAKE_SEVERITIES` for local execution, to limit creation, updates, and reopening by `NORMALIZED_SEVERITY` rather than original source `SEVERITY`:
+
+| Selection | YAML input |
+| --- | --- |
+| Critical and High | `snowflake-severities: 'CRITICAL,HIGH'` |
+| Critical, High, and Medium | `snowflake-severities: 'CRITICAL,HIGH,MEDIUM'` |
+| Medium only | `snowflake-severities: 'MEDIUM'` |
+| All (default) | Omit the input |
+
+Accepted values are `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO`, `INFORMATIONAL`, and `UNKNOWN`. Values are trimmed and case-insensitive; INFO/INFORMATIONAL are aliases and duplicates are accepted. Invalid values or empty comma-separated entries fail before Jira access.
+
+Severity selection happens after fetching the complete open set. All open identities remain available for closure checks, and the row ceiling applies to the complete set before severity selection.
 
 The query:
 
@@ -175,9 +188,11 @@ For a returning identity, an active ticket takes precedence. Otherwise the most 
 
 `auto-close` defaults to **false**. Missing identities are logged and skipped; this mode does not apply the AWS `Resolved` summary prefix when closure is disabled.
 
-When enabled, active managed tickets absent from the selected `OPEN` identity set are closed, commented, and optionally linked. Closure is based on absence from the scoped view result, not an explicit scanner-resolution API call.
+When enabled, active managed tickets absent from the complete `OPEN` identity set for the configured view/FISMA/tool boundary are closed, commented, and optionally linked. Severity selection does not narrow that identity set. Closure is based on absence from the scoped view result, not an explicit scanner-resolution API call.
 
 Before enabling it, establish that the selected view is authoritative and complete for every included tool. The row ceiling prevents one truncation failure mode but does not detect stale ingestion, missing producers, unexpected zero rows, or upstream filter changes. Jira mutations are sequential and can partially succeed before a later failure.
+
+For example, run first with `snowflake-severities: 'CRITICAL,HIGH'`, then with `snowflake-severities: 'MEDIUM'`. Critical/High tickets whose findings remain open are neither updated nor closed by the Medium run. If their findings disappear from the complete open set, `auto-close: 'true'` can still close those tickets regardless of the current severity selection. With `auto-close: 'false'`, they remain unchanged. Closed tickets for excluded severities are not reopened.
 
 ### 4.8 Authentication and observability
 
@@ -327,7 +342,7 @@ For the supported YAML input names use [action.yml](../action.yml). Runtime defa
 1. Confirm view access and required columns. Grant only the necessary warehouse/database/schema usage and view SELECT to the service role.
 2. Store connection credentials and Jira token in secrets. Select `finding-source: snowflake`.
 3. Provide exactly one FISMA ID or acronym. For example, `MACFin` is an acronym and belongs in `snowflake-fisma-acronyms` if that is the view's identifier.
-4. Decide whether the run owns all tools in that boundary or one `snowflake-tool`. Inspect the corresponding Jira labels.
+4. Decide whether the run owns all tools in that boundary or one `snowflake-tool`. Inspect the corresponding Jira labels. Configure `snowflake-severities` per team, or omit it for all severities; changing it alone does not close still-open findings.
 5. Start with dry run and `auto-close: 'false'`. Validate source coverage, identities, due dates, field ownership, and existing Jira search matches.
 6. Configure a real `jira-reopen-transition`; verify on the target workflow that it clears resolution and produces an active issue.
 7. Enable watcher repair if needed. Enable automatic closure only after establishing authoritative source completeness.

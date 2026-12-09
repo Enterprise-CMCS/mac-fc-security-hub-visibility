@@ -50,3 +50,22 @@ pnpm install
 pnpm build
 node dist/index.js
 ```
+
+## Snowflake sync testing
+
+The setup above uses the default AWS Security Hub source. For Snowflake mode,
+follow the [Snowflake setup and severity selection guide](../../README.md#snowflake-severity-selection)
+and [workflow example](../../examples/snowflake-view-sync.yml) for connection,
+credentials, and the required single FISMA boundary. Set `FINDING_SOURCE=snowflake`.
+For a local per-team severity selection, use:
+
+```bash
+export SNOWFLAKE_SEVERITIES=CRITICAL,HIGH
+# Use MEDIUM for a Medium-only run; unset to include all severities.
+```
+
+This selects normalized severity for creation, updates, and reopening. Switching
+to Medium does not close existing High/Critical tickets while their findings
+remain open. Auto-close defaults to false in Snowflake mode; if enabled, it uses
+the full open set regardless of severity selection. See the
+[closure rules](../../docs/security-hub-and-sdl-integrations.md#47-resolution-and-automatic-closure).
