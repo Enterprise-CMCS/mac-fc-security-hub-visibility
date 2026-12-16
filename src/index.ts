@@ -310,7 +310,7 @@ async function run(): Promise<void> {
       const toolName = getInputOrEnv('snowflake-tool', 'SNOWFLAKE_TOOL')?.trim()
 
       core.info('Syncing Snowflake global security findings and Jira')
-      await new GlobalFindingsJiraSync(
+      const result = await new GlobalFindingsJiraSync(
         jiraConfig,
         {
           account: getRequiredInputOrEnv(
@@ -367,6 +367,10 @@ async function run(): Promise<void> {
         },
         autoClose
       ).sync()
+      for (const [name, value] of Object.entries(result.outputs)) {
+        core.setOutput(name, value)
+      }
+      if (result.errors.length) throw new Error(result.errors.join('\n'))
       return
     }
 

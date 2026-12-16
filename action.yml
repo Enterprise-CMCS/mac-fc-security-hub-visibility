@@ -178,9 +178,9 @@ inputs:
     required: false
 outputs:
   updates:
-    description: 'List of urls of created issues'
+    description: 'Comma-separated URLs of newly created Jira issues'
   total:
-    description: 'count of updates'
+    description: 'Count of changed issues. Snowflake includes creates, updates, reopenings, and closures.'
   created:
     description: 'count of created issues'
   closed:
@@ -192,7 +192,7 @@ outputs:
   link-issue-errors-on-closure:
     description: 'count of errors encountered during Jira issue linking on closure'
   jql:
-    description: 'the jql query for new updates'
+    description: 'Jira search URL for issues changed in this run'
 runs:
   using: 'node24'
   main: 'dist/index.js'

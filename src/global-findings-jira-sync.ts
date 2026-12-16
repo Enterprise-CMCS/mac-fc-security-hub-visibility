@@ -26,9 +26,54 @@ export interface UpdateForReturn {
   identity?: string
   error?: string
   followUpErrors?: string[]
-  action: string
+  errorStage?: 'create' | 'close' | 'comment' | 'reconcile'
+  action: 'created' | 'closed' | 'updated' | 'reopened' | 'unchanged' | 'failed'
+  issueKey?: string
   webUrl: string
   summary: string
+}
+
+function summarizeResults(
+  results: UpdateForReturn[],
+  jiraBaseURI: string,
+  dryRun: boolean
+) {
+  const changed = results.filter(
+    result => result.action !== 'failed' && result.action !== 'unchanged'
+  )
+  const created = changed.filter(result => result.action === 'created')
+  const closed = changed.filter(result => result.action === 'closed')
+  const keys = changed
+    .filter(result => !dryRun || result.action !== 'created')
+    .map(result => result.issueKey)
+    .filter(Boolean)
+  const errors = results.flatMap(result =>
+    [result.error, ...(result.followUpErrors ?? [])]
+      .filter(message => message !== undefined)
+      .map(message => `${result.issueKey ?? result.identity}: ${message}`)
+  )
+  const linkErrors = (items: UpdateForReturn[]) =>
+    items.reduce((count, item) => count + (item.followUpErrors?.length ?? 0), 0)
+  return {
+    results,
+    errors,
+    outputs: {
+      updates: dryRun ? '' : created.map(result => result.webUrl).join(','),
+      total: changed.length,
+      created: created.length,
+      closed: closed.length,
+      'create-issue-errors': results.filter(
+        result => result.errorStage === 'create'
+      ).length,
+      'link-issue-errors-on-creation': linkErrors(
+        results.filter(result => result.action !== 'closed')
+      ),
+      'link-issue-errors-on-closure': linkErrors(closed),
+      jql: keys.length
+        ? `${jiraBaseURI}/issues/?jql=${encodeURIComponent(`issueKey in (${keys.join(',')})`)}`
+        : ''
+    }
+  }
 }
 
 export interface GlobalFindingsJiraSyncConfig extends SnowflakeFindingsConfig {
@@ -328,6 +373,7 @@ export class GlobalFindingsJiraSync {
   private readonly snowflake: SnowflakeFindings
   private readonly jiraBaseURI: string
   private readonly severities: string[]
+  private readonly dryRun: boolean
   private readonly autoClose: boolean
   private readonly customJiraFields?: CustomFields
   private readonly jiraAddLabels: string[]
@@ -373,6 +419,7 @@ export class GlobalFindingsJiraSync {
     })
     this.snowflake = new SnowflakeFindings(findingsConfig)
     this.jiraBaseURI = jiraConfig.jiraBaseURI
+    this.dryRun = jiraConfig.dryRunTestData
     this.autoClose = autoClose
     this.reconcileWatchers = jiraConfig.jiraReconcileWatchers ?? false
     this.reopenTransition = jiraConfig.jiraReopenTransition
@@ -505,24 +552,43 @@ h2. Acceptance criteria
         continue
       }
 
-      await this.jira.closeIssue(issue.key)
-      await this.jira.addCommentToIssueById(
-        issue.id,
-        `This finding is no longer OPEN in ${this.view} as of ${new Date().toISOString()}.`
-      )
-      if (this.jiraLinkIdOnClosure) {
-        await this.jira.linkIssues(
-          issue.key,
-          this.jiraLinkIdOnClosure,
-          this.jiraLinkTypeOnClosure,
-          this.jiraLinkDirectionOnClosure
-        )
-      }
-      updates.push({
-        action: 'closed',
+      const result: UpdateForReturn = {
+        identity: identityLabel,
+        issueKey: issue.key,
+        action: 'failed',
         webUrl: `${this.jiraBaseURI}/browse/${issue.key}`,
         summary: issue.fields.summary
-      })
+      }
+      updates.push(result)
+      try {
+        await this.jira.closeIssue(issue.key)
+        result.action = 'closed'
+      } catch (error) {
+        result.errorStage = 'close'
+        result.error = handleAxiosError(error)
+        continue
+      }
+      try {
+        await this.jira.addCommentToIssueById(
+          issue.id,
+          `This finding is no longer OPEN in ${this.view} as of ${new Date().toISOString()}.`
+        )
+      } catch (error) {
+        result.errorStage = 'comment'
+        result.error = handleAxiosError(error)
+      }
+      if (this.jiraLinkIdOnClosure) {
+        try {
+          await this.jira.linkIssues(
+            issue.key,
+            this.jiraLinkIdOnClosure,
+            this.jiraLinkTypeOnClosure,
+            this.jiraLinkDirectionOnClosure
+          )
+        } catch (error) {
+          result.followUpErrors = [handleAxiosError(error)]
+        }
+      }
     }
     return updates
   }
@@ -578,6 +644,7 @@ h2. Acceptance criteria
     )
     const result: UpdateForReturn = {
       action: 'created',
+      issueKey: newIssue.key,
       webUrl: newIssue.webUrl,
       summary: issue.fields.summary
     }
@@ -598,8 +665,9 @@ h2. Acceptance criteria
 
   private async reconcileIssue(
     issue: Issue,
-    finding: GlobalSecurityFinding
-  ): Promise<'updated' | 'reopened' | undefined> {
+    finding: GlobalSecurityFinding,
+    result: UpdateForReturn
+  ): Promise<void> {
     const current = await this.jira.getSnowflakeIssue(issue.key)
     assertIdentity(current, findingIdentityLabel(finding))
     const anchor = dueDateAnchor(current, finding.createdAt)
@@ -609,15 +677,20 @@ h2. Acceptance criteria
     )
     const patch = reconcileFields(current, desired, anchor, this.dueFields)
     const reopen = this.isClosedIssue(current)
-    if (reopen)
+    if (reopen) {
       await this.jira.reopenIssue(issue.key, this.reopenTransition ?? '')
-    if (patch) await this.jira.updateSnowflakeIssue(issue.key, patch)
+      result.action = 'reopened'
+    }
+    if (patch) {
+      await this.jira.updateSnowflakeIssue(issue.key, patch)
+      if (!reopen) result.action = 'updated'
+    }
+    if (!patch && !reopen) result.action = 'unchanged'
     if (this.reconcileWatchers)
       await this.jira.reconcileSnowflakeWatchers(issue.key)
-    return reopen ? 'reopened' : patch ? 'updated' : undefined
   }
 
-  async sync(): Promise<UpdateForReturn[]> {
+  async sync() {
     const jiraIssues = await this.jira.getAllManagedIssuesInJiraProject(
       this.reconciliationLabels,
       true
@@ -674,68 +747,60 @@ h2. Acceptance criteria
       const identity = findingIdentityLabel(finding)
       if (processed.has(identity)) continue
       processed.add(identity)
-      try {
-        const matches = issuesByIdentity.get(identity) ?? []
-        if (matches.length > 1) {
-          console.warn(
-            `[Jira reconciliation] Multiple managed issues share ${identity}: ${matches.map(issue => issue.key).join(', ')}.`
-          )
-        }
-        const active = matches.filter(issue => !this.isClosedIssue(issue))
-        if (matches.length > 0) {
-          const issue = this.preferredIssue(active.length ? active : matches)
-          const action = await this.reconcileIssue(issue, finding)
-          const result: UpdateForReturn = {
-            identity,
-            action: action ?? 'unchanged',
-            webUrl: `${this.jiraBaseURI}/browse/${issue.key}`,
-            summary: this.summary(finding)
-          }
-          if (this.jiraLinkIdOnCreation) {
-            try {
-              await this.jira.ensureSnowflakeIssueLink(
-                issue.key,
-                this.jiraLinkIdOnCreation,
-                this.jiraLinkTypeOnCreation,
-                this.jiraLinkDirectionOnCreation
-              )
-            } catch (error) {
-              result.followUpErrors = [handleAxiosError(error)]
-            }
-          }
-          updates.push(result)
-        } else {
+      const matches = issuesByIdentity.get(identity) ?? []
+      if (!matches.length) {
+        try {
           const result = await this.createIssue(finding)
-          result.identity = identity
-          updates.push(result)
+          updates.push({...result, identity})
+        } catch (error) {
+          updates.push({
+            identity,
+            action: 'failed',
+            webUrl: '',
+            summary: this.summary(finding),
+            errorStage: 'create',
+            error: handleAxiosError(error)
+          })
         }
+        continue
+      }
+      if (matches.length > 1) {
+        console.warn(
+          `[Jira reconciliation] Multiple managed issues share ${identity}: ${matches.map(issue => issue.key).join(', ')}.`
+        )
+      }
+      const active = matches.filter(issue => !this.isClosedIssue(issue))
+      const issue = this.preferredIssue(active.length ? active : matches)
+      const result: UpdateForReturn = {
+        identity,
+        issueKey: issue.key,
+        action: 'failed',
+        webUrl: `${this.jiraBaseURI}/browse/${issue.key}`,
+        summary: this.summary(finding)
+      }
+      updates.push(result)
+      try {
+        await this.reconcileIssue(issue, finding, result)
       } catch (error) {
-        updates.push({
-          identity,
-          action: 'failed',
-          webUrl: '',
-          summary: this.summary(finding),
-          error: handleAxiosError(error)
-        })
+        result.errorStage = 'reconcile'
+        result.error = handleAxiosError(error)
+        continue
+      }
+      if (this.jiraLinkIdOnCreation) {
+        try {
+          await this.jira.ensureSnowflakeIssueLink(
+            issue.key,
+            this.jiraLinkIdOnCreation,
+            this.jiraLinkTypeOnCreation,
+            this.jiraLinkDirectionOnCreation
+          )
+        } catch (error) {
+          result.followUpErrors = [handleAxiosError(error)]
+        }
       }
     }
 
     console.log(JSON.stringify(updates))
-    const failures = updates.filter(
-      result => result.error || result.followUpErrors?.length
-    )
-    if (failures.length) {
-      const error = new Error(
-        failures
-          .map(
-            result =>
-              `${result.identity}: ${result.error ?? result.followUpErrors?.join('; ')}`
-          )
-          .join('\n')
-      )
-      Object.assign(error, {results: updates})
-      throw error
-    }
-    return updates
+    return summarizeResults(updates, this.jiraBaseURI, this.dryRun)
   }
 }

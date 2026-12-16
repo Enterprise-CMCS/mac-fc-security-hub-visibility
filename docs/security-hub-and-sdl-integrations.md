@@ -200,7 +200,9 @@ Key-pair authentication (`SNOWFLAKE_JWT`) is the default, with optional encrypte
 
 The connection uses application name `MACFC_GLOBAL_SECURITY_FINDINGS_JIRA_SYNC` and query tag `macfc-global-security-findings-jira-sync`. The action reads Snowflake; it does not write finding status back to the lake.
 
-The SDL sync logs created, updated, reopened, and closed work as JSON. **It currently returns before the AWS action-output block and does not populate the declared count, URL, error-count, or JQL outputs.** Log-based visibility and GitHub Action outputs are therefore different capabilities.
+The SDL sync publishes the eight outputs listed in the [README](../README.md#outputs) and logs per-finding results as JSON. `total` includes completed create, update, reopen, and close operations, counted once per issue. `created` and `closed` count their respective operations. A field refresh after a reopen keeps the `reopened` result. The log distinguishes these actions, unchanged findings, and failures. `updates` lists only new issue URLs. `jql` links to a search for all changed issues with real Jira keys. In dry runs the counts describe planned operations, `updates` is empty, and newly simulated issues are excluded from the search.
+
+A failed creation increments `create-issue-errors`. A failed creation link, including repair of that link on an existing issue, increments `link-issue-errors-on-creation`. A failed closure link increments `link-issue-errors-on-closure`. A successful creation or closure still counts if the subsequent comment or link fails. Other reconciliation errors, including failed edits or transitions, fail the step and appear in its diagnostics. They have no dedicated action counter. Watcher setup warnings already handled by the Jira client remain warnings. The action finishes independent findings and publishes partial results before failing. Use `if: always()` on a reporting step to read them. Failures during configuration or source discovery occur before a result is available.
 
 ## 5. Shared Jira features and important differences
 
@@ -294,7 +296,7 @@ Closure supports available workflow transitions, optional semicolon-separated ru
 | Dry run of Jira mutations | Yes | Yes | Live reads still occur |
 | JSON source fixture input | Yes | No | AWS `test-findings-data` |
 | Disable blind issue-create POST retries | Yes | Yes | Shared client safeguard |
-| Declared GitHub Action count/URL/JQL outputs populated | Yes | No | SDL logs updates instead |
+| Declared GitHub Action count/URL/JQL outputs populated | Yes | Yes | SDL publishes partial results before reporting per-issue failures |
 | Snowflake query tag/application attribution | No | Yes | Connection metadata |
 | Scheduled execution | Conditional | Conditional | Calling GitHub workflow supplies schedule |
 | Scanner ingestion / lake provisioning | No | No | Upstream responsibilities |

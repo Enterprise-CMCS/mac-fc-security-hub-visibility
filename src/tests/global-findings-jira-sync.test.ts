@@ -303,7 +303,11 @@ describe('Snowflake Jira configuration', () => {
           },
           true
         ).sync()
-      ).resolves.toEqual([])
+      ).resolves.toMatchObject({
+        results: [],
+        errors: [],
+        outputs: {total: 0, updates: '', jql: ''}
+      })
       expect(close).not.toHaveBeenCalled()
       expect(create).not.toHaveBeenCalled()
       expect(update).not.toHaveBeenCalled()
@@ -371,9 +375,17 @@ describe('Snowflake Jira configuration', () => {
       snowflakeConfig(),
       false
     )
-    const error = await sync.sync().catch(error => error)
+    const result = await sync.sync()
+    expect(result.outputs).toMatchObject({
+      updates: '',
+      jql: '',
+      total: 1,
+      created: 1,
+      'create-issue-errors': 1
+    })
+    expect(result.errors).toHaveLength(1)
     expect(create).toHaveBeenCalledTimes(2)
-    expect(error.results).toEqual([
+    expect(result.results).toEqual([
       expect.objectContaining({
         action: 'failed',
         identity: findingIdentityLabel(finding()),
@@ -414,11 +426,17 @@ describe('Snowflake Jira configuration', () => {
       snowflakeConfig(),
       false
     )
-    const error = await sync.sync().catch(error => error)
-    expect(error.results[0]).toMatchObject({
+    const result = await sync.sync()
+    expect(result.results[0]).toMatchObject({
       action: 'created',
       webUrl: created.webUrl,
       followUpErrors: ['Response data: link denied']
+    })
+    expect(result.outputs).toMatchObject({
+      total: 1,
+      created: 1,
+      'create-issue-errors': 0,
+      'link-issue-errors-on-creation': 1
     })
     search.mockResolvedValue([created])
     vi.mocked(Jira.prototype.getSnowflakeIssue).mockResolvedValue(created)
@@ -605,11 +623,16 @@ describe('Snowflake Jira configuration', () => {
       snowflakeConfig(),
       false
     )
-    await sync.sync()
+    const first = await sync.sync()
+    expect(first.outputs).toMatchObject({total: 1, created: 0, closed: 0})
     expect(update).toHaveBeenCalledTimes(1)
     expect(issue.fields.priority).toEqual({name: 'Critical'})
     const date = issue.fields.duedate
-    await sync.sync()
+    expect((await sync.sync()).outputs).toMatchObject({
+      total: 0,
+      updates: '',
+      jql: ''
+    })
     expect(update).toHaveBeenCalledTimes(1)
     vi.mocked(Jira.prototype.getSnowflakeProjectPriorities).mockResolvedValue([
       'Highest',
@@ -639,7 +662,9 @@ describe('Snowflake Jira configuration', () => {
     expect(issue.fields.duedate).toBe(date)
     source.rawFinding = {TITLE: 'Updated source title'}
     update.mockRejectedValueOnce(new Error('Jira update denied'))
-    await expect(sync.sync()).rejects.toThrow('Jira update denied')
+    const failed = await sync.sync()
+    expect(failed.errors.join()).toContain('Jira update denied')
+    expect(failed.outputs).toMatchObject({total: 0, 'create-issue-errors': 0})
     expect(create).not.toHaveBeenCalled()
   })
 
@@ -789,12 +814,21 @@ describe('Snowflake Jira configuration', () => {
     const reopen = vi.spyOn(Jira.prototype, 'reopenIssue').mockResolvedValue()
     const create = vi.spyOn(Jira.prototype, 'createSnowflakeIssue')
 
-    await new GlobalFindingsJiraSync(
+    const result = await new GlobalFindingsJiraSync(
       jiraConfig({jiraReopenTransition: 'To Do'}),
       snowflakeConfig(),
       false
     ).sync()
 
+    expect(result.outputs).toMatchObject({
+      total: 1,
+      created: 0,
+      closed: 0,
+      updates: ''
+    })
+    expect(decodeURIComponent(result.outputs.jql)).toContain(
+      'issueKey in (SCRUM-30)'
+    )
     expect(search).toHaveBeenCalledWith(expect.any(Array), true)
     expect(reopen).toHaveBeenCalledWith('SCRUM-30', 'To Do')
     expect(create).not.toHaveBeenCalled()
@@ -825,9 +859,13 @@ describe('Snowflake Jira configuration', () => {
     )
     const create = vi.spyOn(Jira.prototype, 'createSnowflakeIssue')
 
-    await expect(
-      new GlobalFindingsJiraSync(jiraConfig(), snowflakeConfig(), false).sync()
-    ).rejects.toThrow('Transition missing')
+    const result = await new GlobalFindingsJiraSync(
+      jiraConfig(),
+      snowflakeConfig(),
+      false
+    ).sync()
+    expect(result.errors.join()).toContain('Transition missing')
+    expect(result.outputs).toMatchObject({total: 0, 'create-issue-errors': 0})
     expect(create).not.toHaveBeenCalled()
   })
 

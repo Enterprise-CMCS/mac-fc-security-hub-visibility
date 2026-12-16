@@ -259,9 +259,11 @@ The action provides the following outputs:
 - **create-issue-errors**: Count of errors encountered during Jira issue creation.
 - **link-issue-errors-on-creation** (v2.2.1): Count of errors encountered during Jira issue linking at creation time.
 - **link-issue-errors-on-closure** (v2.2.1): Count of errors encountered during Jira issue linking at closure time.
-- **jql**: The JQL query used for retrieving new updates.
+- **jql**: Jira search URL for the issues changed during the run.
 
-You can utilize the outputs to extend the security hub functionalities. This is especially useful for real-time updates on your security findings and issue tracking.
+In Snowflake mode, `total` counts created, updated, reopened, and closed issues once each. A reopen followed by a field update counts once. Unchanged issues and watcher- or link-only maintenance contribute zero. `updates` contains comma-separated URLs of newly created issues. `jql` covers all four change types and is empty when there are no searchable issues.
+
+With `dry-run-test-data: 'true'`, Snowflake counts planned changes. `updates` is empty and `jql` includes only existing Jira issues. During a partial failure, the action publishes completed work and error counts before failing the step. A workflow step with `if: always()` can read those outputs. A failure before reconciliation, such as a failed Snowflake read, leaves the outputs unset. See [Snowflake error reporting](docs/security-hub-and-sdl-integrations.md#48-authentication-and-observability).
 
 For example, You can refer to this [Slack Alert Example](https://github.com/Enterprise-CMCS/mac-fc-security-hub-visibility/blob/v2/.github/workflows/test.yml) for a working implementation of Slack notifications in your Security Hub integration workflow.
 

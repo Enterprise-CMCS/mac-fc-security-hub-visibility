@@ -4,7 +4,9 @@ export interface UpdateForReturn {
     identity?: string;
     error?: string;
     followUpErrors?: string[];
-    action: string;
+    errorStage?: 'create' | 'close' | 'comment' | 'reconcile';
+    action: 'created' | 'closed' | 'updated' | 'reopened' | 'unchanged' | 'failed';
+    issueKey?: string;
     webUrl: string;
     summary: string;
 }
@@ -29,6 +31,7 @@ export declare class GlobalFindingsJiraSync {
     private readonly snowflake;
     private readonly jiraBaseURI;
     private readonly severities;
+    private readonly dryRun;
     private readonly autoClose;
     private readonly customJiraFields?;
     private readonly jiraAddLabels;
@@ -58,5 +61,18 @@ export declare class GlobalFindingsJiraSync {
     private buildIssue;
     private createIssue;
     private reconcileIssue;
-    sync(): Promise<UpdateForReturn[]>;
+    sync(): Promise<{
+        results: UpdateForReturn[];
+        errors: string[];
+        outputs: {
+            updates: string;
+            total: number;
+            created: number;
+            closed: number;
+            'create-issue-errors': number;
+            'link-issue-errors-on-creation': number;
+            'link-issue-errors-on-closure': number;
+            jql: string;
+        };
+    }>;
 }
